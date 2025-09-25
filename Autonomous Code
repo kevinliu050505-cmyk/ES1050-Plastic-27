@@ -1,0 +1,315 @@
+#include <Stepper.h>
+
+#include <Servo.h>
+
+ 
+
+ 
+
+//---------------------STEPPER MOTOR VARIABLES-------------------------------
+
+const int stepsPerRev = 2048; //2048 steps make 1 rev, DO NOT CHANGE - it is unique for every stepper motor
+
+int armStepSpeed = 5;//rpm
+
+int moldStepSpeed = 10;//rpm for second stepper
+
+ 
+
+//------------------------DC Motor Variables----------------------
+
+int dcSpeedPin = 3;
+
+int dir1 = 4;
+
+int dir2 = 2;
+
+int dcMotorSpeed = 255; //(motor speed ranges from (0-255)
+
+ 
+
+//----------------------Timer Variables---------------
+
+unsigned long startMillis = 0;  // Store the start time
+
+bool timerStarted = false;  // Flag to track if timing has started
+
+ 
+
+//method that converts a time in minutes to miliseconds
+
+unsigned long minuteToMs(double t) {
+
+  return t * 1000 * 60;
+
+}
+
+//--------------Servo Variables-----------------
+
+Servo hopServo;
+
+int servoPin = 5;
+
+int angle = 0;
+
+ 
+
+//ADJUSTBLE DURATION FOR HOW OFTEN SERVO ROTATION REPEATS
+
+unsigned long duration = minuteToMs(0.0835);  // 10 seconds EDITABLE
+
+ 
+
+//--------------Button Pressing Variables----------------
+
+unsigned long lastButtonPress = 0;  // Global debounce variable
+
+unsigned long debounceDelay = 300;  // 300ms buffer time
+
+ 
+
+//Logic for using button as a toggle switch
+
+bool tog = false;  // If true, system is "toggled on"
+
+bool tState = true;  // Differentiates between case A and case B (on/off)
+
+int firstCounter = 0;
+
+ 
+
+Stepper armStepper(stepsPerRev, 6,8,7,9);// #'s in the order of pins connected from stepper driver to arduino, except middle two nums MUST BE switched here
+
+Stepper moldStepper(stepsPerRev, 10,12,11,13); //second stepper reference variable
+
+ 
+
+ 
+
+void setup() {
+
+  Serial.begin(9600);
+
+ 
+
+  pinMode(A0,INPUT); //pull-up resistor input
+
+ 
+
+  pinMode(servoPin,INPUT);
+
+  hopServo.attach(servoPin);
+
+  hopServo.write(angle);
+
+ 
+
+  armStepper.setSpeed(armStepSpeed);
+
+  moldStepper.setSpeed(moldStepSpeed);
+
+ 
+
+  pinMode(dir1,OUTPUT);
+
+  pinMode(dir2,OUTPUT);
+
+  pinMode(dcSpeedPin,OUTPUT);
+
+}
+
+ 
+
+void loop() {
+
+  int buttonState = digitalRead(A0);
+
+  Serial.println(buttonState);//prints button state (1 = not pressed, 0 = pressed)
+
+  delay(50);  // Small delay to prevent excessive readings
+
+ 
+
+  // Debounce: Check if enough time has passed since last press
+
+  if (buttonState == 0 && millis() - lastButtonPress > debounceDelay) {
+
+    lastButtonPress = millis();  // Update last press time
+
+ 
+
+    // Button Toggle Logic
+
+    if (tState) {
+
+      tog = true;
+
+      tState = false;
+
+      timerStarted = false;  // Reset timer flag when toggled ON
+
+    } else {//ie if tState = false
+
+      tog = false;
+
+      tState = true;
+
+    }
+
+  }
+
+ 
+
+  if (!tog) { //if system is toggled off
+
+    startMillis = 0;
+
+    firstCounter = 0;
+
+   
+
+  }
+
+ 
+
+  // If toggled on, execute Motors and everything else
+
+  if (tog) {
+
+ 
+
+   
+
+    //If this is when the system is toggled on, initial actions are done
+
+    if (firstCounter == 0) {
+
+     
+
+      //Servo opens hopper door
+
+      hopServo.write(150);
+
+      delay(3000);
+
+      hopServo.write(0);
+
+      delay(3000);
+
+ 
+
+      //mold mover stepper motor rotates to push mold onto sheet press plate (FWD ROTATION)
+
+       moldStepper.step(-8192);  //2048
+
+       delay(5000);
+
+       moldStepper.step(8192);
+
+ 
+
+       armStepper.step(-626);
+
+       delay(1000); //~110 degrees
+
+     
+
+      //NOW EXPECTATION IS MANUAL RAISING OF BOTTOM PLATE OF SHEET PRESS
+
+     
+
+      //DC motor turns on
+
+      digitalWrite(dir1,HIGH);//
+
+      digitalWrite(dir2,LOW);// Defining direction of rotation
+
+ 
+
+      analogWrite(dcSpeedPin,255);
+
+      delay (2000); //Turns on for a set amount of time EDITABLE
+
+      analogWrite(dcSpeedPin,0); //motor stops spinning after alloted time
+
+      delay(1000);
+
+ 
+
+      //NOW EXPECTATION IS MANUAL LOWERING OF THE BOTTOM PLATE OF SHEET PRESS SOMEWHAT
+
+ 
+
+      //Arm Stepper rotates the arm away
+
+      armStepper.step(626); //~110 degrees back
+
+     
+
+      //MANUAL PRESSING HAPPENS
+
+      delay(5000);     
+
+ 
+
+      firstCounter = 1;
+
+      startMillis = millis();  // Set the timer when first motion happens
+
+      timerStarted = true;  // Mark that the timer has started
+
+     
+
+      
+
+      }
+
+ 
+
+    // Check if set amount of time has passed
+
+    if (timerStarted && millis() - startMillis >= duration) {
+
+      Serial.println("Duration Passed");
+
+      
+
+       //BOTTOM PLATE SHOULD BE LOWERED A BIT
+
+ 
+
+      //mold mover stepper motor rotates to push arm just under the hook of the mold
+
+       moldStepper.step(-8192); //EDITABLE
+
+ 
+
+       delay(5000);
+
+       //EXPECTATION: Manual lowering bottom plate till aligned with table that mold mover is on
+
+ 
+
+      //mold mover stepper motor rotates to pull arm just under the hopper
+
+       moldStepper.step(8192);
+
+ 
+
+ 
+
+      startMillis = millis();  // Reset timer for next cycle
+
+ 
+
+      //NOW BUTTON SHOULD BE PRESSED AND RE-PRESSED TO RELOOP THE PROCESS BEFORE duration has been re-exceeded
+
+    }
+
+  }
+
+ 
+
+  
+
+}
